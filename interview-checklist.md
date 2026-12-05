@@ -35,11 +35,11 @@ Some answers come from what **you** built, and some from the full FinnacleDesk y
 
 For each question, write two or three sentences in your own words, with one real number or file name from your build.
 
-1.
+1.the chat page ui sends a message to Fastapi server which calls handle() in handler.py, searches the handbook index(chromadb) asks gemini and checks the sources 
 2.
 3.
-4.
-5.
+4.call_gemini() tries upto 3 times with growing weigtth then desk replies with a friendly having trouble connecting
+5.only the handbook rules and the questions go to the gemini and all the data is made up .
 6.
-7.
+7.every reply shows geminis real token counts with the handbook added 
 8.
