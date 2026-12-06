@@ -36,10 +36,14 @@ Some answers come from what **you** built, and some from the full FinnacleDesk y
 For each question, write two or three sentences in your own words, with one real number or file name from your build.
 
 1.the chat page ui sends a message to Fastapi server which calls handle() in handler.py, searches the handbook index(chromadb) asks gemini and checks the sources 
-2.
-3.
+in module 3a added a private-data tool , get_my_expense_claims, to the mcp-server/server.py, which runs as a Seperate MCP server. a fresh connection is opened per message when desk reaches mpc_runtime.py and passes who is asking in the requestss meta. i would not fold the tool server in the handler as keeping tools behind the MCP can mean model could speak protocol which could lead to using of these,  so the server trusts the model with an identity 
+2.desk answers only from handbook rules of the search which is retreieved, marks them as Found in Notebook if the real rule supports. there is plain rule call in python with no ai call , it keeps the rule ids tha appear in the search passages each once, So the made up id would never be shown as a source as citation 
+3. no input is taken at all by the get_my_expense_claims tool so the ai model will not be able to know anyones name in real, even if a tricky prompt used. reads before that who is asking with the help of metadata request, if its missing error raised naming the missing asker, and an empty input is enforced with a Pydantic model that  accpets no fields.
 4.call_gemini() tries upto 3 times with growing weigtth then desk replies with a friendly having trouble connecting
 5.only the handbook rules and the questions go to the gemini and all the data is made up .
+the tools asker is never taken from message or written by the model,only supplied by the system via _meta, only claims of the person asking seen by model.
 6.
 7.every reply shows geminis real token counts with the handbook added 
-8.
+8.three RAG functions in Module 2 (split_into_rules(), search(), found_rule_ids()) and the get_my_expense_claims tool in Module 3a; Git tags mark each module. One Kiro recommendation rejected: for the missing-asker error it suggested "Authentication required: unable to determine who is asking", but I kept wording that names the asker, because the regression test checks for that word.
+
+
