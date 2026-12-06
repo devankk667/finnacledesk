@@ -22,7 +22,7 @@ def _rupees(amount: float) -> str:
 
 
 def decide_claim(claim: dict, rules: dict, earlier_claims: list[dict], today: date) -> dict:
-    """Decide one confirmed claim with three rules.
+    """Decide one confirmed claim with four rules.
 
     claim: employee_id, grade (a text such as "3", or "" if unknown), vendor,
            expense_date (YYYY-MM-DD), amount (rupees, a number).
@@ -30,18 +30,21 @@ def decide_claim(claim: dict, rules: dict, earlier_claims: list[dict], today: da
     earlier_claims: this employee's claims already on file, each with vendor and expense_date.
     today: the course's business date.
 
-    The three rules, in this order:
+    The four rules, in this order:
     - FIN-001 meal limit: amount at or under the limit for the employee's grade passes.
     - FIN-003 deadline: an expense at most max_age_days old passes (30 days passes, 31 fails).
     - FIN-008 duplicate: refused if an earlier claim has the same vendor and date. Vendors match
       ignoring capitals and extra spaces ("Cafe  Aroma" is "CAFE AROMA"). Build a set of
       (vendor, date) pairs from earlier_claims, so each check is one lookup.
+    - FIN-009 same vendor within 7 days: flags suspicious if another claim from the same vendor
+      is within 7 days (1-7 days, not 8+) of this claim's expense_date, in either direction.
 
     Return {"decision": ..., "decided_by": ..., "checks": [...]}:
     - "refused" with decided_by "FIN-008" if a duplicate, else "FIN-003" if past the deadline;
-    - "approved" with decided_by "AUTO-001" only if all three rules pass;
-    - otherwise "manager_review" with decided_by "" (for example over the meal limit, or no
-      limit known for the grade): anything not clearly fine goes to a person, never to approval.
+    - "approved" with decided_by "AUTO-001" only if all four rules pass;
+    - otherwise "manager_review" with decided_by "" (for example over the meal limit, same vendor
+      within 7 days, or no limit known for the grade): anything not clearly fine goes to a person,
+      never to approval.
     Each check is {"rule_id": ..., "name": ..., "checked": "<what was compared>", "passed": True/False}.
     """
     expense = _parse_date(claim["expense_date"])
@@ -75,14 +78,30 @@ def decide_claim(claim: dict, rules: dict, earlier_claims: list[dict], today: da
                           f"{'found in earlier claims' if duplicate else 'not in earlier claims'}"),
               "passed": not duplicate}
 
-    checks = [check1, check2, check3]
+    # FIN-009: same vendor within 7 days (1-7 days apart, not 8+), checking both directions.
+    this_vendor = _norm_vendor(claim["vendor"])
+    anomaly_found = False
+    for earlier in earlier_claims:
+        earlier_vendor = _norm_vendor(earlier["vendor"])
+        earlier_date = _parse_date(earlier["expense_date"])
+        gap = abs((expense - earlier_date).days)
+        if this_vendor == earlier_vendor and 1 <= gap <= 7:
+            anomaly_found = True
+            break
+    check4 = {"rule_id": "FIN-009", "name": "Same vendor within 7 days",
+              "checked": f"Same vendor within 7 days: {'found' if anomaly_found else 'not found'}",
+              "passed": not anomaly_found}
+
+    checks = [check1, check2, check3, check4]
 
     # The decision ladder: refusals first, then anything unclear to a person,
-    # and only a pass on all three rules reaches approval.
+    # and only a pass on all four rules reaches approval.
     if not check3["passed"]:
         decision, decided_by = "refused", "FIN-008"
     elif not check2["passed"]:
         decision, decided_by = "refused", "FIN-003"
+    elif not check4["passed"]:
+        decision, decided_by = "manager_review", ""
     elif not check1["passed"]:
         decision, decided_by = "manager_review", ""
     else:

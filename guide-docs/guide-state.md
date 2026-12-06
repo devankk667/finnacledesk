@@ -1,6 +1,6 @@
-# Module 4: Guide state
+# Module 4 Extension: Anomaly Check
 
-**Current stage:** Done (waiting for the student's commit instruction)
+**Current stage:** Finish (ready to stage files and commit)
 
 ## Stages completed
 - [x] Start
@@ -8,4 +8,4 @@
 - [x] Execution Plan
 - [x] Code Generation Plan
 - [x] Code and Test Run
-- [x] Finish (audit and guide-state written; commit pending the student's request)
+- [x] Finish (audit entry written)

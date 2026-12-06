@@ -1,59 +1,63 @@
-# Module 4: Requirements
+# Requirements — Module 4 Extension: Anomaly Check
 
 ## Goal
-Implement `decide_claim()` in `claim_rules.py` to approve, refuse or escalate expense claims using three finance rules, in plain Python with no AI calls, file access or database queries. This keeps claim decisions based on verifiable facts that cannot be manipulated by prompt injection or adversarial receipt text.
 
-## Functional requirements
+Extend `decide_claim()` in `claim_rules.py` with one anomaly detection rule (FIN-009) that flags claims from the same vendor within 7 days as suspicious, sending them to manager_review for a person to investigate. The existing three rules (FIN-001 meal limit, FIN-003 deadline, FIN-008 duplicates) remain unchanged, and all locked tests continue to pass.
 
-### FR1: Check meal limit by grade (FIN-001)
-The function checks the claim amount against the meal limit for the employee's grade from the rules dict. If the grade has no limit defined, or if the amount exceeds the limit, the claim goes to manager review (not approval). Exactly at the limit passes.
+## Functional Requirements
 
-**Test:** A claim for ₹2,500 with grade "3" (limit ₹2,500) is approved. A claim for ₹2,501 goes to manager review. A claim with grade "" (no limit defined) goes to manager review.
+### FR1: Detect same vendor within 7 days
+For each claim, check if the employee has any earlier claim from the same vendor (normalized: lowercase, single spaces) with an expense_date within 7 days before or after this claim's expense_date. Count the absolute difference: `abs((expense_date - earlier_date).days)`. If the gap is 1–7 days, the anomaly check fails (suspicious pattern found). If the gap is 0 days, that's already caught by FIN-008 (duplicate). If the gap is 8 or more days, the anomaly check passes.
 
-### FR2: Check claim age deadline (FIN-003)
-The function compares the expense_date (parsed from string to datetime.date) against today, using the max_age_days from the rules dict. A claim 30 days old passes; 31 days old is refused with decided_by "FIN-003".
+**Test:** A claim from "Cafe Aroma" on 2026-12-07, with an earlier claim from "CAFE AROMA" on 2026-12-02 (5 days earlier), fails the anomaly check. A claim from the same vendor on 2026-11-29 (8 days earlier) passes the anomaly check.
 
-**Test:** With today as 2026-12-09, expense_date "2026-11-09" (30 days) is approved. Expense_date "2026-11-08" (31 days) is refused by FIN-003.
+### FR2: Send suspicious claims to manager_review
+If the anomaly check fails (a matching earlier claim is found within 7 days) and the claim has not already been refused by FIN-008 or FIN-003, change the decision from "approved" or "manager_review" to "manager_review", with decided_by set to "" (not "FIN-009", because manager_review never has a rule ID in decided_by).
 
-### FR3: Detect duplicates (FIN-008)
-The function builds a set of (normalized_vendor, date) pairs from earlier_claims, where normalized means lowercase with whitespace split and rejoined as single spaces. If the current claim's vendor and date match any pair in the set, the claim is refused with decided_by "FIN-008".
+**Test:** A claim that passes FIN-001, FIN-003 and FIN-008 but fails FIN-009 returns `{"decision": "manager_review", "decided_by": ""}`, not "approved".
 
-**Test:** A claim for "Cafe  Aroma " on "2026-12-07" is refused if earlier_claims contains {"vendor": "CAFE AROMA", "expense_date": "2026-12-07"}. Same vendor on a different date is not a duplicate.
+### FR3: Refusals always win
+If FIN-008 (duplicate) or FIN-003 (deadline) has already refused the claim, the anomaly check runs and is recorded in the checks list, but the decision stays "refused" with the original decided_by ("FIN-008" or "FIN-003"). The anomaly check never downgrades a refusal to manager_review.
 
-### FR4: Decision priority
-The function checks all three rules in order (FIN-001, FIN-003, FIN-008) and records each result. The final decision follows this priority:
-- If FIN-008 (duplicate) fails: refused, decided_by "FIN-008"
-- Else if FIN-003 (deadline) fails: refused, decided_by "FIN-003"
-- Else if FIN-001 (meal limit) fails: manager_review, decided_by ""
-- Else all three pass: approved, decided_by "AUTO-001"
+**Test:** A claim that is both a duplicate (FIN-008) and has the same vendor within 7 days (FIN-009) returns `{"decision": "refused", "decided_by": "FIN-008"}`, with both checks recorded.
 
-**Test:** A duplicate claim that is also past the deadline is refused with decided_by "FIN-008" (duplicates win).
+### FR4: Record the anomaly check in the checks list
+Add a fourth check to the checks list, after FIN-001, FIN-003 and FIN-008: `{"rule_id": "FIN-009", "name": "Same vendor within 7 days", "checked": "...", "passed": True or False}`. The "checked" field says "Same vendor within 7 days: found" if passed is False, or "Same vendor within 7 days: not found" if passed is True.
 
-### FR5: Check details
-Each check in the returned list contains:
-- `rule_id`: "FIN-001", "FIN-003" or "FIN-008"
-- `name`: descriptive label such as "Meal limit by grade"
-- `checked`: what was compared, e.g. "₹2,600 against limit ₹2,500 for grade 3"
-- `passed`: True or False
+**Test:** Every claim's result includes four checks: FIN-001, FIN-003, FIN-008, FIN-009, in that order. Each check has rule_id, name, checked, and passed.
 
-**Test:** `test_each_check_says_what_was_compared` verifies that every check has a non-empty `checked` field and a boolean `passed` field.
+### FR5: Keep decide_claim() pure
+The anomaly check uses only the arguments already passed to `decide_claim()`: the claim's vendor and expense_date, and the earlier_claims list. No AI call, no file, no database, no clock. The function stays easy to test.
+
+**Test:** Call `decide_claim()` directly in a test, passing a claim, rules, earlier_claims and today. The result includes the FIN-009 check without needing any external resource.
+
+### FR6: Do not break locked tests
+All 11 tests in `tests/test_module4.py` continue to pass. They test the original three rules and expect three checks in the result. Since the anomaly check is added as a fourth check, verify that the locked tests only examine the first three checks, or that adding a fourth check does not break them.
+
+**Test:** `uv run pytest tests/test_module4.py` reports 11 passed, 0 failed.
 
 ## Guardrails
 
-**G1: Pure function with no side effects.** `decide_claim()` receives all data as arguments and returns a dict. It makes no AI calls, reads no files, queries no database, and does not call `datetime.now()`. This design makes it easy to test and impossible to fool with adversarial prompts.
+**G1: Never auto-approve a suspicious claim.** If FIN-009 fails (same vendor within 7 days), the decision must be "manager_review" or "refused", never "approved". The code ensures this by checking FIN-009 before the final approval decision.
 
-**How enforced:** The function signature requires `today` as an argument, and the tests pass mock data without any setup. The code will use only standard Python operations on the input arguments.
+**G2: Never lose a refusal.** If FIN-008 or FIN-003 refused the claim, that refusal stands, even if FIN-009 also fails. The decision ladder is: FIN-008 refusal → FIN-003 refusal → FIN-009 flags to manager_review → FIN-001 flags to manager_review → approval.
 
-**G2: Conservative escalation.** Anything uncertain goes to manager review, never to automatic approval. Unknown grades, missing limits, or amounts over the limit all trigger manager_review.
+**G3: Vendor comparison matches FIN-008.** The anomaly check uses the same `_norm_vendor()` function as the duplicate rule, so "Cafe Aroma" and "CAFE  AROMA" are the same vendor. Any inconsistency would confuse the user.
 
-**How enforced:** The decision logic explicitly checks for the grade in the rules dict, and defaults to manager_review if not found or if the amount exceeds the limit.
+**G4: Date comparison uses datetime.date.** The gap between two expense dates is computed as `abs((date1 - date2).days)`, never by comparing strings. This ensures "2026-12-07" and "2026-12-02" are correctly 5 days apart, not alphabetically compared.
 
-**G3: Refusals have priority.** Duplicate claims and late claims are refused immediately, not escalated. This prevents employees from resubmitting refused claims with small changes.
+**G5: The function signature does not change.** `decide_claim(claim, rules, earlier_claims, today)` keeps its existing contract. The result shape `{"decision": ..., "decided_by": ..., "checks": [...]}` stays the same, with one more check in the list.
 
-**How enforced:** The decision logic checks for failed refusal rules (FIN-008, FIN-003) before checking whether to escalate or approve.
+## How Each Requirement Will Be Tested
 
-## Out of scope
-- Validating the receipt category (meal vs other): handled by `claim_decision.py`
-- Checking for adversarial text on receipts: handled by `claim_decision.py`
-- Applying the automatic approval amount limit (AUTO-001): handled by `claim_decision.py`
-- Storing the decision in the database: handled by the calling code
+- **FR1:** Write a pytest test that calls `decide_claim()` with a claim and an earlier_claims list containing one claim from the same vendor 5 days earlier. Assert that the FIN-009 check's passed field is False. Write a second test with an earlier claim 8 days earlier, and assert that FIN-009's passed is True.
+
+- **FR2:** Write a test where all three original rules pass, but FIN-009 fails. Assert that the decision is "manager_review" and decided_by is "".
+
+- **FR3:** Write a test where FIN-008 refuses the claim (duplicate) and FIN-009 also fails (same vendor within 7 days). Assert that the decision is "refused" and decided_by is "FIN-008".
+
+- **FR4:** In every test, assert that the checks list has four entries, with rule_id values ["FIN-001", "FIN-003", "FIN-008", "FIN-009"], and that each check has the required keys.
+
+- **FR5:** Every test calls `decide_claim()` directly, with no setup other than constructing the arguments. No pytest fixtures for files, database or clock.
+
+- **FR6:** Run `uv run pytest tests/test_module4.py` after the code is written, and confirm that all 11 tests pass. If any test breaks, examine why (likely because it expects exactly 3 checks), and adjust only the new code, not the locked test file.
