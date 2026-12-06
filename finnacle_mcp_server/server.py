@@ -5,6 +5,7 @@ the tool's name, its description (the docstring) and its inputs (the parameters)
 so write the description for the model: what the tool returns, and in what format.
 """
 
+import csv
 import json
 import logging
 from typing import Annotated
@@ -52,3 +53,52 @@ def search_handbook(
 
 
 # Module 3a: add the get_my_expense_claims tool below this line.
+
+
+class GetMyExpenseClaimsInput(BaseModel):
+    """The checked input of get_my_expense_claims. Takes no fields."""
+    pass
+
+
+@mcp.tool()
+def get_my_expense_claims(ctx: Context) -> str:
+    """Get the signed-in employee's expense claims.
+
+    Input: none. This tool takes no input at all.
+    Returns: a JSON list of the employee's expense claims, sorted newest first by expense_date.
+    Each claim has these fields:
+    - claim_id: the claim's ID, for example EXP-0033
+    - employee_id: the employee who filed it, for example E017
+    - expense_date: when the expense occurred, as YYYY-MM-DD, for example 2026-12-07
+    - vendor: who was paid, for example "The Bay Leaf"
+    - category: the expense type, for example "client_entertainment"
+    - amount: the amount in rupees, as a number, for example 4200
+    - status: "pending" or "approved"
+    - decided_by: who approved it (for example "AUTO-001"), or empty if pending
+    - submitted_on: when the claim was filed, as YYYY-MM-DD, for example 2026-12-08
+    """
+    asker = asker_id_from(ctx)
+    if asker is None:
+        raise ValueError("No asker_id in request metadata")
+    
+    logger.info("get_my_expense_claims called by %s", asker)
+    
+    # Read the CSV file
+    claims = []
+    with open("data/expense_claims.csv", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            claims.append(row)
+    
+    # Filter for the asker's claims only
+    my_claims = [claim for claim in claims if claim["employee_id"] == asker]
+    
+    # Sort by expense_date descending (newest first)
+    my_claims.sort(key=lambda claim: claim["expense_date"], reverse=True)
+    
+    # Convert amounts to numbers
+    for claim in my_claims:
+        claim["amount"] = int(claim["amount"])
+    
+    return json.dumps(my_claims, ensure_ascii=False)
+
