@@ -285,3 +285,10 @@ The agent is a small loop:
 - Interactive clarification questions back to the user
 - YAML allow-list for cross-employee queries
 - Streaming responses
+
+---
+
+## Commit, 2026-12-06T12:45:40Z
+**Student said:** "yes"
+**Done:** Committed with message "Module 3b: the guard and the agent"
+**Decision:** Module 3b complete. Git status shows working tree clean, .env and chroma_data are properly ignored.
