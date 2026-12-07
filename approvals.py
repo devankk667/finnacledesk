@@ -30,9 +30,6 @@ from urllib.parse import parse_qs, urlparse
 
 import claims_store
 import links
-from dotenv import load_dotenv
-
-load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +38,7 @@ KEY_NAME = "approval.key"
 KEY_PATH: Path | None = None  # tests may set this; otherwise the key sits next to the claims database
 EMPLOYEES_CSV = PROJECT_FOLDER / "data" / "employees.csv"
 LINK_BASE = "http://127.0.0.1:8000/approve?t="
-DEFAULT_LINK_HOURS = 48
+LINK_HOURS = 48
 DECISIONS = {"approve": "approved", "reject": "rejected"}
 
 TOKEN_PATTERN = re.compile(r"(EXP-\d+)\.(approve|reject)\.(\d{1,12})\.([0-9a-f]{64})")
@@ -54,13 +51,6 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     decision   TEXT NOT NULL DEFAULT '',
     decided_at TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS manager_decision_history (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_id   TEXT NOT NULL REFERENCES claims(claim_id),
-    decision   TEXT NOT NULL CHECK (decision IN ('approve', 'reject')),
-    decided_by TEXT NOT NULL,
-    decided_at TEXT NOT NULL
-);
 """
 
 FACT_FIELDS = ["claim_id", "employee_id", "expense_date", "vendor", "category", "amount", "status", "decided_by"]
@@ -71,18 +61,6 @@ FACT_FIELDS = ["claim_id", "employee_id", "expense_date", "vendor", "category", 
 def _now() -> datetime:
     """The real clock in UTC. Link expiry never uses APP_NOW."""
     return datetime.now(timezone.utc)
-
-
-def link_hours() -> int:
-    """Configured lifetime for newly issued links; defaults to the existing 48 hours."""
-    raw = os.getenv("APPROVAL_LINK_HOURS", str(DEFAULT_LINK_HOURS)).strip()
-    try:
-        hours = int(raw)
-    except ValueError as exc:
-        raise ValueError("APPROVAL_LINK_HOURS must be a positive whole number") from exc
-    if hours < 1 or hours > 8760:
-        raise ValueError("APPROVAL_LINK_HOURS must be between 1 and 8760")
-    return hours
 
 
 def key_path() -> Path:
@@ -186,7 +164,7 @@ def request_approval(claim: dict) -> dict:
     claim_id = claim["claim_id"]
     ensure_tables()
     issued = _now().replace(microsecond=0)
-    expires_at = int((issued + timedelta(hours=link_hours())).timestamp())
+    expires_at = int((issued + timedelta(hours=LINK_HOURS)).timestamp())
     with closing(_connect()) as conn:
         with conn:
             row = _claim_row(conn, claim_id)
@@ -277,15 +255,9 @@ def decide(token: str) -> dict:
         try:
             first = links.record_decision(conn, claim_id, new_status)
             if first:
-                decided_at = _now().replace(microsecond=0).isoformat()
                 conn.execute(
                     "UPDATE approval_requests SET decision = ?, decided_at = ? WHERE claim_id = ?",
-                    (decision, decided_at, claim_id),
-                )
-                conn.execute(
-                    "INSERT INTO manager_decision_history (claim_id, decision, decided_by, decided_at) "
-                    "VALUES (?, ?, 'manager', ?)",
-                    (claim_id, decision, decided_at),
+                    (decision, _now().replace(microsecond=0).isoformat(), claim_id),
                 )
                 conn.execute("COMMIT")
                 logger.info("Manager decision recorded for %s: %s", claim_id, new_status)
@@ -309,25 +281,6 @@ def result_message(result: dict) -> str:
     if outcome == "expired":
         return "This link has expired. Nothing was recorded."
     return "This link is not valid. Nothing was recorded."
-
-
-def decision_history() -> list[dict]:
-    """Return manager decisions newest first, with claim and employee details."""
-    ensure_tables()
-    with closing(_connect()) as conn:
-        rows = conn.execute(
-            "SELECT h.claim_id, h.decision, h.decided_by, h.decided_at, "
-            "c.employee_id, c.vendor, c.amount "
-            "FROM manager_decision_history AS h JOIN claims AS c USING (claim_id) "
-            "ORDER BY h.decided_at DESC, h.id DESC"
-        ).fetchall()
-    names = _employee_names()
-    result = []
-    for row in rows:
-        entry = dict(row)
-        entry["employee_name"] = names.get(entry["employee_id"], entry["employee_id"])
-        result.append(entry)
-    return result
 
 
 # --- What the employee sees ---

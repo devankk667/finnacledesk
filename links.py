@@ -14,6 +14,8 @@ import hmac
 import re
 import sqlite3
 
+TOKEN = re.compile(r"(EXP-\d+)\.(approve|reject)\.(\d{1,12})\.([0-9a-f]{64})")
+
 
 def sign(payload: str, key: bytes) -> str:
     """The HMAC-SHA256 of payload (as UTF-8) with key, as 64 lower-case hexadecimal characters."""
@@ -35,23 +37,15 @@ def check_token(token: str, key: bytes, now: int) -> tuple[str, str, str]:
     claim_id and decision. Compare signatures with hmac.compare_digest, never with ==, so the
     time taken doesn't reveal how many characters matched.
     """
-    if not isinstance(token, str):
-        return ("invalid", "", "")
-    parts = token.split(".")
-    if len(parts) != 4:
-        return ("invalid", "", "")
-    claim_id, decision, expiry_text, supplied = parts
-    if (not re.fullmatch(r"EXP-\d+", claim_id)
-            or decision not in {"approve", "reject"}
-            or not re.fullmatch(r"\d+", expiry_text)
-            or not re.fullmatch(r"[0-9a-fA-F]{64}", supplied)):
-        return ("invalid", "", "")
-    payload = ".".join(parts[:3])
-    if not hmac.compare_digest(sign(payload, key), supplied.lower()):
-        return ("invalid", "", "")
-    if now >= int(expiry_text):
-        return ("expired", claim_id, decision)
-    return ("ok", claim_id, decision)
+    match = TOKEN.fullmatch(token or "")
+    if not match:
+        return "invalid", "", ""
+    claim_id, decision, expiry, signature = match.groups()
+    if not hmac.compare_digest(sign(f"{claim_id}.{decision}.{expiry}", key), signature):
+        return "invalid", "", ""
+    if now >= int(expiry):
+        return "expired", claim_id, decision
+    return "ok", claim_id, decision
 
 
 def record_decision(conn: sqlite3.Connection, claim_id: str, new_status: str) -> bool:
@@ -63,8 +57,7 @@ def record_decision(conn: sqlite3.Connection, claim_id: str, new_status: str) ->
     Don't commit: approvals.py runs this inside its own transaction.
     """
     cursor = conn.execute(
-        "UPDATE claims SET status = ?, decided_by = 'manager' "
-        "WHERE claim_id = ? AND status = 'manager_review'",
+        "UPDATE claims SET status = ?, decided_by = 'manager' WHERE claim_id = ? AND status = 'manager_review'",
         (new_status, claim_id),
     )
     return cursor.rowcount == 1
