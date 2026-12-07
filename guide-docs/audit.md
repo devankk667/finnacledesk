@@ -49,3 +49,11 @@ Those two pieces are mine: four functions in `links.py`.
 **Student said:** "yes"
 **Done:** Module 5: Manager Approval Links complete. Four functions implemented in links.py: sign(), make_token(), check_token(), record_decision(). All tests pass (9 locked + 59 total). check.py passes (9/9). Approval flow tested and working: links are signed and tamper-proof, first click wins atomically.
 **Decision:** Module 5 complete, ready to stage files and check for keys.
+
+## Commit Core, 2026-12-07T10:31:35Z
+**Done:** Staged and committed Module 5 core (ba07ee1). Added Module 5 Addons work: configurable link expiry + manager decision history. Completed full G.U.I.D.E. workflow for addons (Requirements, Execution Plan, Code Generation, Code & Test). All 69 tests pass (9 core + 10 addon + 50 earlier). All 9 check.py checks pass. Two addon test files created (test_approval_link_config.py, test_manager_history.py). Three addon files modified (.env.example, approvals.py, approval_pages.py). Complete documentation created for addons. Addons committed (850c4a3).
+**Decision:** Module 5 core and addons complete, all tests passing, ready for final commit.
+
+## Final Verification, 2026-12-07T10:37:55Z
+**Done:** Updated guide-state.md and audit.md to reflect all completed work. Module 5 (core + addons) fully implemented and tested. 69 tests passing. 9 check.py checks passing. All documentation in place. Ready for final commit.
+**Decision:** All work complete and verified. Ready to commit with message "Module 5: the manager decides".
