@@ -66,7 +66,8 @@ def _refused(outcome: str) -> HTMLResponse:
 def manager_inbox():
     claims = approvals.waiting_claims()
     if not claims:
-        return _page("Claims waiting for your decision", "<p>No claims are waiting for your decision.</p>")
+        return _page("Claims waiting for your decision", "<p>No claims are waiting for your decision.</p>"
+                     "<p><a href=\"/manager/history\">View decision history</a></p>")
     items = []
     for claim in claims:
         if claim["links"]["expired"]:
@@ -79,7 +80,31 @@ def manager_inbox():
         items.append(f"<div class=\"claim\">{_facts(claim)}{links}</div>")
     intro = (f"<p>{len(claims)} claim(s) are waiting. Opening a link shows a confirm page; "
              "nothing is recorded until you press Confirm.</p>")
-    return _page("Claims waiting for your decision", intro + "".join(items))
+    return _page("Claims waiting for your decision", intro + "".join(items)
+                 + "<p><a href=\"/manager/history\">View decision history</a></p>")
+
+
+@router.get("/manager/history", response_class=HTMLResponse)
+def manager_history():
+    entries = approvals.decision_history()
+    if not entries:
+        body = "<p>No manager decisions have been recorded.</p>"
+    else:
+        rows = "".join(
+            "<tr>"
+            f"<td>{escape(entry['decided_at'])}</td>"
+            f"<td>{escape(entry['claim_id'])}</td>"
+            f"<td>{escape(entry['employee_name'])} ({escape(entry['employee_id'])})</td>"
+            f"<td>{escape(entry['vendor'])}</td>"
+            f"<td>{escape(entry['decision'].capitalize())}</td>"
+            f"<td>{escape(entry['decided_by'])}</td>"
+            "</tr>"
+            for entry in entries
+        )
+        body = ("<table><thead><tr><th>When (UTC)</th><th>Claim</th><th>Employee</th>"
+                "<th>Vendor</th><th>Decision</th><th>Recorded by</th></tr></thead>"
+                f"<tbody>{rows}</tbody></table>")
+    return _page("Manager decision history", body + "<p><a href=\"/manager\">Back to inbox</a></p>")
 
 
 @router.get("/approve", response_class=HTMLResponse)
